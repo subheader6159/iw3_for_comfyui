@@ -24,6 +24,7 @@ IW3_NODES = [
     "IW3DepthFromImage",
     "IW3Stereo",
     "IW3ConvertVideo",
+    "IW3ConvertVideoVR180",
     "IW3StreamDecodeVideo",
     "IW3StreamDecodeVideoRTX",
 ]

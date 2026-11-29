@@ -39,6 +39,7 @@ from .options import (  # noqa: E402
     StereoOptions,
     VideoOptions,
     build_args,
+    device_to_gpu_id,
     effective_divergence,
     finalize_args,
     uses_stereo_model,
@@ -53,6 +54,20 @@ from .pipeline import (  # noqa: E402
 )
 from .stream_decode import FrameSink, VideoFileWriter, stream_temporal_decode  # noqa: E402
 from .video import convert_video_file, resolve_video_source  # noqa: E402
+
+try:
+    from iw3.depth_models.depth_pro2_model import DepthPro2Model
+    from iw3.vr180.cli import build_options as build_vr180_options
+    from iw3.vr180.depth import DepthEstimator as VR180DepthEstimator
+    from iw3.vr180.pipeline import FrameRenderer as VR180FrameRenderer
+    from iw3.vr180.pipeline import process_video as process_vr180_video
+
+    from .vr180 import build_vr180_args, vr180_inputs
+
+    VR180_AVAILABLE = True
+except ImportError as e:
+    logging.warning(f"iw3: VR180 node disabled, the bundled nunif has no iw3.vr180 ({e})")
+    VR180_AVAILABLE = False
 
 CATEGORY = "iw3"
 # Advanced inputs are optional so API prompts and older workflows may omit them; omitted values use the
@@ -624,6 +639,73 @@ class IW3ConvertVideo(io.ComfyNode):
         return io.NodeOutput(result, ui=preview)
 
 
+class IW3ConvertVideoVR180(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="IW3ConvertVideoVR180",
+            display_name="iw3 Convert Video to VR180",
+            category=CATEGORY,
+            description=(
+                "Renders a video as VR180 (180x180 equirectangular, side-by-side) with real-distance stereo: "
+                "far content at infinity, the picture shown at the camera's field of view. "
+                "Needs a DepthPro2_S/B/L/H depth model (metric depth and FOV). Audio is kept."
+            ),
+            inputs=[
+                io.Video.Input("video"),
+                DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
+                *vr180_inputs(),
+            ],
+            outputs=[io.Video.Output("video")],
+        )
+
+    @classmethod
+    def execute(cls, video: Any, depth_model: DepthModelHandle, **kwargs: Any) -> io.NodeOutput:
+        if depth_model.model_type not in DepthPro2Model.MODEL_NAMES:
+            raise ValueError(
+                f"VR180 needs metric depth and FOV from a DepthPro2 model "
+                f"({', '.join(DepthPro2Model.MODEL_NAMES)}), got `{depth_model.model_type}`."
+            )
+        device = depth_model.device
+        temp_dir = os.path.join(folder_paths.get_temp_directory(), "iw3")
+        source, source_is_temporary = resolve_video_source(video, temp_dir)
+        # VR players detect the format from the _180_LR suffix
+        filename = f"iw3_{uuid.uuid4().hex[:12]}_180_LR.mp4"
+        output_path = os.path.join(temp_dir, filename)
+        args = build_vr180_args(source, output_path, depth_model.model_type, device_to_gpu_id(device), kwargs)
+        options, analysis = build_vr180_options(args)
+        stop_event = threading.Event()
+        estimator = renderer = None
+        try:
+            # 8K encoding plus the stereo, inpainting and FOV models need most of the GPU
+            mm.unload_all_models()
+            release_vram()
+            with depth_model.use() as model:
+                estimator = VR180DepthEstimator(model, analysis)
+                renderer = VR180FrameRenderer(options, device)
+                process_vr180_video(
+                    source,
+                    output_path,
+                    estimator,
+                    renderer,
+                    options,
+                    stop_event=stop_event,
+                    tqdm_fn=_make_tqdm_fn(stop_event),
+                )
+        finally:
+            estimator = renderer = None
+            release_vram()
+            if source_is_temporary and os.path.isfile(source):
+                os.unlink(source)
+        mm.throw_exception_if_processing_interrupted()
+        if not os.path.isfile(output_path):
+            raise RuntimeError(f"iw3 did not produce an output file: {output_path}")
+
+        result = InputImpl.VideoFromFile(output_path)
+        preview = ui.PreviewVideo([ui.SavedResult(filename, "iw3", io.FolderType.temp)])
+        return io.NodeOutput(result, ui=preview)
+
+
 def _stream_decode_inputs() -> list[io.Input]:
     return [
         io.Latent.Input("samples"),
@@ -991,15 +1073,17 @@ class IW3StreamDecodeVideoRTX(io.ComfyNode):
 class IW3Extension(ComfyExtension):
     @override
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
-        return [
+        nodes: list[type[io.ComfyNode]] = [
             IW3LoadDepthModel,
             IW3EstimateDepth,
             IW3DepthFromImage,
             IW3Stereo,
             IW3ConvertVideo,
-            IW3StreamDecodeVideo,
-            IW3StreamDecodeVideoRTX,
         ]
+        if VR180_AVAILABLE:
+            nodes.append(IW3ConvertVideoVR180)
+        nodes += [IW3StreamDecodeVideo, IW3StreamDecodeVideoRTX]
+        return nodes
 
 
 async def comfy_entrypoint() -> IW3Extension:

@@ -44,6 +44,7 @@ def test_extension_nodes(custom_node, nodes):
         "IW3DepthFromImage",
         "IW3Stereo",
         "IW3ConvertVideo",
+        "IW3ConvertVideoVR180",
         "IW3StreamDecodeVideo",
         "IW3StreamDecodeVideoRTX",
     ]
@@ -395,3 +396,52 @@ def test_video_without_crop_support(nodes, video_file, tmp_path, monkeypatch):
     video = InputImpl.VideoFromFile(video_file)
     assert not hasattr(video, "get_active_crop_rect")
     assert video_module.resolve_video_source(video, str(tmp_path)) == (video_file, False)
+
+
+@pytest.fixture(scope="module")
+def vr180(nodes):
+    if not nodes.VR180_AVAILABLE:
+        pytest.skip("this nunif checkout has no iw3.vr180")
+    import sys
+
+    return sys.modules[nodes.__name__.rsplit(".", 1)[0] + ".vr180"]
+
+
+def test_vr180_inputs_match_cli(nodes, vr180):
+    # Every iw3.vr180 option has a node input, and the node's default values reproduce the CLI defaults
+    assert set(vr180.cli_actions()) == set(vr180.SPECS)
+    schema = nodes.IW3ConvertVideoVR180.define_schema()
+    values = {item.id: item.default for item in schema.inputs if item.id not in {"video", "depth_model"}}
+    from_node = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, values)
+    from_cli = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, {})
+    assert vars(from_node) == vars(from_cli)
+    changed = vr180.build_vr180_args(
+        "in.mp4", "out.mp4", "DepthPro2_S", 0, {"fov": 0.0, "inpaint": False, "eye_size": 1024, "fov_max": 100.0}
+    )
+    assert changed.fov is None and changed.no_inpaint and changed.eye_size == 1024 and changed.fov_max == 100.0
+
+
+def test_vr180_convert_video(nodes, vr180, depth_pro2, video_file, artifacts_dir):
+    from comfy_api.latest import InputImpl
+
+    eye = 512
+    video = InputImpl.VideoFromFile(video_file)
+    (out,) = run(nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye)
+    path = out.get_stream_source()
+    assert path.endswith("_180_LR.mp4")
+    info = probe_video(path)
+    assert (info["width"], info["height"]) == (eye * 2, eye)
+    assert info["frames"] == 36
+    assert info["has_audio"]
+    frame = read_frame(path, 10)
+    # The picture covers part of each 180 degree eye; the rest is black
+    assert frame[: eye // 8].max() <= 2
+    assert frame[eye // 2 - 8 : eye // 2 + 8, eye // 2 - 8 : eye // 2 + 8].mean() > 10
+    Image.fromarray(frame).save(os.path.join(artifacts_dir, "vr180_frame.png"))
+
+
+def test_vr180_needs_depth_pro2(nodes, vr180, depth_model, video_file):
+    from comfy_api.latest import InputImpl
+
+    with pytest.raises(ValueError):
+        run(nodes.IW3ConvertVideoVR180, video=InputImpl.VideoFromFile(video_file), depth_model=depth_model)
