@@ -67,6 +67,10 @@ VIDEO_ONLY_OPTIONS = {
     "surround_plate_frames",
 }
 
+# Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, so these
+# go after all other inputs (in this order), whether visible or not. Append new options here
+APPENDED_OPTIONS = ("inpaint_model",)
+
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
 X265_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
 
@@ -211,13 +215,15 @@ def _tooltip(spec: Spec, action: argparse.Action) -> str | None:
 
 
 def vr180_inputs(exclude: set[str] | frozenset[str] = frozenset()) -> list[io.Input]:
-    """Node inputs for every iw3.vr180 option (except `exclude`, CLI names), visible ones first."""
+    """Node inputs for every iw3.vr180 option (except `exclude`, CLI names): visible ones first, then advanced ones,
+    then APPENDED_OPTIONS."""
     actions = cli_actions()
     missing = set(actions) - set(SPECS)
     if missing:
         raise RuntimeError(f"iw3.vr180 options without a node input spec: {sorted(missing)}")
     visible: list[io.Input] = []
     advanced: list[io.Input] = []
+    appended: dict[str, list[io.Input]] = {}
     for dest, spec in SPECS.items():
         if dest in exclude:
             continue
@@ -271,8 +277,11 @@ def vr180_inputs(exclude: set[str] | frozenset[str] = frozenset()) -> list[io.In
             ]
         else:
             raise ValueError(spec.kind)
-        (visible if spec.visible else advanced).extend(inputs)
-    return visible + advanced
+        if dest in APPENDED_OPTIONS:
+            appended[dest] = inputs
+        else:
+            (visible if spec.visible else advanced).extend(inputs)
+    return visible + advanced + [i for dest in APPENDED_OPTIONS for i in appended.get(dest, [])]
 
 
 def build_vr180_args(

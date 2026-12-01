@@ -444,6 +444,27 @@ def test_vr180_convert_video(nodes, vr180, depth_pro2, video_file, artifacts_dir
     Image.fromarray(frame).save(os.path.join(artifacts_dir, "vr180_frame.png"))
 
 
+# Widget order of iw3 Convert Video to VR180 in saved workflows. ComfyUI restores widget values by position, so new
+# inputs must come after these
+SAVED_VR180_WIDGETS = [
+    "fov", "fov_max", "roundness", "depth_strength", "min_distance", "inpaint", "low_vram", "fov_min", "ipd",
+    "hard_limit_ratio", "bg_compress", "bg_knee", "min_gamma", "max_gamma", "max_hyper", "far_boost_distance",
+    "stereo_model", "edge_dilation_x", "edge_dilation_y", "autocrop", "scene_detect", "analysis_fps", "smooth_sec",
+    "near_quantile", "subject_quantile", "subject_center_sigma", "saliency_threshold", "min_salient_fraction",
+    "hole_span", "hole_min_width", "hole_threshold", "hole_dilation", "hole_bg_dilation", "inpaint_overlap_frames",
+    "inpaint_blend_size", "eye_size", "eye_size_low_fps", "eye_size_high_fps", "high_fps_threshold", "supersample",
+    "edge_feather", "max_fps", "video_codec", "crf", "preset", "nvenc_tune", "pix_fmt", "no_bframes",
+    "nvenc_zero_delay", "inpaint_offload", "inpaint_max_pixels",
+]  # fmt: skip
+
+
+def test_vr180_widget_order_keeps_saved_workflows(nodes, vr180):
+    schema = nodes.IW3ConvertVideoVR180.define_schema()
+    widgets = [item.id for item in schema.inputs if item.id not in {"video", "depth_model", "surround_panorama"}]
+    assert widgets[: len(SAVED_VR180_WIDGETS)] == SAVED_VR180_WIDGETS
+    assert widgets[-len(vr180.APPENDED_OPTIONS) :] == list(vr180.APPENDED_OPTIONS)
+
+
 def test_vr180_needs_depth_pro2(nodes, vr180, depth_model, video_file):
     from comfy_api.latest import InputImpl
 
