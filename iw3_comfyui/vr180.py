@@ -186,7 +186,8 @@ SPECS: dict[str, Spec] = {
         64 * 1024 * 1024,
         1024,
         none_value=0,
-        tooltip="Inpaint at reduced resolution above this many pixels per eye. 0 = no limit.",
+        tooltip="Inpaint at reduced resolution above this many pixels per eye. 0 = automatic: no limit "
+        "(1280x800 with low_vram), 512x512 for the M2SVid models.",
     ),
     # surround (used when a surround_panorama is connected)
     "surround_blend": Spec("float", 0.0, 0.5, 0.005),
