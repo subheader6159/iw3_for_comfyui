@@ -105,7 +105,9 @@ SPECS: dict[str, Spec] = {
         "combo",
         visible=True,
         tooltip="Inpainting model for disoccluded areas. iw3_light: iw3's default. rowan3d_high_depth: larger model "
-        "trained for wide disocclusions (Rowan3D/iw3-inpaint), downloaded on first use.",
+        "trained for wide disocclusions (Rowan3D/iw3-inpaint). m2svid: Stable Video Diffusion based stereo "
+        "inpainting (google-research/m2svid, 5 GB, needs a large GPU); m2svid_no_full_attention uses less memory. "
+        "Models are downloaded on first use.",
     ),
     "low_vram": Spec("bool", visible=True),
     "ipd": Spec("float", 0.04, 0.08, 0.001),
