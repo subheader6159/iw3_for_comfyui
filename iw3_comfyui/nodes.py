@@ -644,6 +644,21 @@ class IW3ConvertVideo(io.ComfyNode):
         return io.NodeOutput(result, ui=preview)
 
 
+def _report_vr180_depth_limit(renderer: Any, node_cls: Any) -> None:
+    """Warns (console and on the node) when content was flattened to keep the stereo model within max_divergence."""
+    message = renderer.depth_limit.message("iw3 VR180")
+    if not message:
+        return
+    logging.warning(message)
+    node_id = getattr(getattr(node_cls, "hidden", None), "unique_id", None)
+    if node_id is None:
+        return
+    from server import PromptServer
+
+    if PromptServer.instance is not None:
+        PromptServer.instance.send_progress_text(message, node_id)
+
+
 def _check_vr180_depth_model(depth_model: DepthModelHandle) -> None:
     if depth_model.model_type not in DepthPro2Model.MODEL_NAMES:
         raise ValueError(
@@ -806,6 +821,7 @@ class IW3ConvertImageVR180(io.ComfyNode):
                 _surround_panorama_input(),
                 *vr180_inputs(exclude=VIDEO_ONLY_OPTIONS),
             ],
+            hidden=[io.Hidden.unique_id],
             outputs=[io.Image.Output("image")],
         )
 
@@ -834,6 +850,7 @@ class IW3ConvertImageVR180(io.ComfyNode):
                     )
                     outputs.append(out.permute(1, 2, 0).float().cpu())
                     progress(i + 1, image.shape[0])
+                _report_vr180_depth_limit(renderer, cls)
         finally:
             estimator = renderer = None
             release_vram()
@@ -858,6 +875,7 @@ class IW3ConvertVideoVR180(io.ComfyNode):
                 _surround_panorama_input(),
                 *vr180_inputs(),
             ],
+            hidden=[io.Hidden.unique_id],
             outputs=[io.Video.Output("video")],
         )
 
@@ -895,6 +913,7 @@ class IW3ConvertVideoVR180(io.ComfyNode):
                     stop_event=stop_event,
                     tqdm_fn=_make_tqdm_fn(stop_event),
                 )
+                _report_vr180_depth_limit(renderer, cls)
         finally:
             estimator = renderer = None
             release_vram()

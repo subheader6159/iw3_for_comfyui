@@ -467,6 +467,21 @@ def test_vr180_widget_order_keeps_saved_workflows(nodes, vr180):
     assert widgets[-len(vr180.APPENDED_OPTIONS) :] == list(vr180.APPENDED_OPTIONS)
 
 
+def test_vr180_depth_limit_warning(nodes, vr180, caplog):
+    from types import SimpleNamespace
+
+    from iw3.vr180.pipeline import DepthLimitReport
+
+    renderer = SimpleNamespace(depth_limit=DepthLimitReport(frames=10, limited_frames=3, distance=0.52))
+    with caplog.at_level("WARNING"):
+        nodes._report_vr180_depth_limit(renderer, nodes.IW3ConvertVideoVR180)
+    assert "in 3 of 10 frames" in caplog.text and "0.52 m" in caplog.text
+    caplog.clear()
+    unlimited = SimpleNamespace(depth_limit=DepthLimitReport(frames=10))
+    nodes._report_vr180_depth_limit(unlimited, nodes.IW3ConvertVideoVR180)
+    assert not caplog.text
+
+
 def test_vr180_needs_depth_pro2(nodes, vr180, depth_model, video_file):
     from comfy_api.latest import InputImpl
 

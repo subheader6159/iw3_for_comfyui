@@ -70,7 +70,7 @@ VIDEO_ONLY_OPTIONS = {
 # Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, with the
 # required inputs first and then the optional ones, so these are optional (visible unless the spec says otherwise) and
 # go after all other inputs, in this order. Append new options here
-APPENDED_OPTIONS = ("inpaint_model",)
+APPENDED_OPTIONS = ("inpaint_model", "max_divergence")
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
 X265_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
@@ -124,6 +124,14 @@ SPECS: dict[str, Spec] = {
     "max_hyper": Spec("float", 1.0, 10.0, 0.1),
     "far_boost_distance": Spec("float", 0.1, 100.0, 0.1),
     "stereo_model": Spec("combo"),
+    "max_divergence": Spec(
+        "float",
+        1.0,
+        50.0,
+        0.5,
+        tooltip="Upper limit of the stereo model's divergence. iw3's stereo models are trained up to 10 and break up "
+        "into vertical streaks far beyond it; nearer content is flattened instead, with a warning on the node.",
+    ),
     "edge_dilation": Spec("int_pair", 0, 8, 1),
     # depth and analysis
     "no_autocrop": Spec("bool", invert=True, name="autocrop", tooltip="Remove letterbox/pillarbox bars."),
