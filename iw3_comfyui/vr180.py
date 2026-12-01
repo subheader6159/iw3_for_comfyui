@@ -99,7 +99,13 @@ SPECS: dict[str, Spec] = {
     "depth_strength": Spec("float", 0.0, 10.0, 0.05, visible=True),
     "min_distance": Spec("float", 0.1, 10.0, 0.05, visible=True),
     "no_inpaint": Spec(
-        "bool", visible=True, invert=True, name="inpaint", tooltip="Fill disoccluded areas with iw3's inpainting model."
+        "bool", visible=True, invert=True, name="inpaint", tooltip="Fill disoccluded areas with an inpainting model."
+    ),
+    "inpaint_model": Spec(
+        "combo",
+        visible=True,
+        tooltip="Inpainting model for disoccluded areas. iw3_light: iw3's default. rowan3d_high_depth: larger model "
+        "trained for wide disocclusions (Rowan3D/iw3-inpaint), downloaded on first use.",
     ),
     "low_vram": Spec("bool", visible=True),
     "ipd": Spec("float", 0.04, 0.08, 0.001),

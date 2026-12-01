@@ -505,6 +505,14 @@ def test_vr180_convert_image(nodes, vr180, depth_pro2, clip):
     (out,) = run(nodes.IW3ConvertImageVR180, image=clip[:2], depth_model=depth_pro2, eye_size=eye)
     assert tuple(out.shape) == (2, eye, eye * 2, 3)
     assert out[0, : eye // 8].max() < 0.01
+    (rowan,) = run(
+        nodes.IW3ConvertImageVR180,
+        image=clip[:1],
+        depth_model=depth_pro2,
+        eye_size=eye,
+        inpaint_model="rowan3d_high_depth",
+    )
+    assert tuple(rowan.shape) == (1, eye, eye * 2, 3)
     (out,) = run(
         nodes.IW3ConvertImageVR180,
         image=clip[:1],
