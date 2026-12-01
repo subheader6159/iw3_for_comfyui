@@ -45,6 +45,8 @@ def test_extension_nodes(custom_node, nodes):
         "IW3Stereo",
         "IW3ConvertVideo",
         "IW3ConvertVideoVR180",
+        "IW3ConvertImageVR180",
+        "IW3VR180SurroundCanvas",
         "IW3StreamDecodeVideo",
         "IW3StreamDecodeVideoRTX",
     ]
@@ -411,7 +413,9 @@ def test_vr180_inputs_match_cli(nodes, vr180):
     # Every iw3.vr180 option has a node input, and the node's default values reproduce the CLI defaults
     assert set(vr180.cli_actions()) == set(vr180.SPECS)
     schema = nodes.IW3ConvertVideoVR180.define_schema()
-    values = {item.id: item.default for item in schema.inputs if item.id not in {"video", "depth_model"}}
+    values = {
+        item.id: item.default for item in schema.inputs if item.id not in {"video", "depth_model", "surround_panorama"}
+    }
     from_node = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, values)
     from_cli = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, {})
     assert vars(from_node) == vars(from_cli)
@@ -445,3 +449,68 @@ def test_vr180_needs_depth_pro2(nodes, vr180, depth_model, video_file):
 
     with pytest.raises(ValueError):
         run(nodes.IW3ConvertVideoVR180, video=InputImpl.VideoFromFile(video_file), depth_model=depth_model)
+
+
+def _surround_canvas(nodes, depth_model, **inputs):
+    canvas, fov = run(nodes.IW3VR180SurroundCanvas, depth_model=depth_model, width=1024, **inputs)
+    return canvas, fov
+
+
+def test_vr180_surround_canvas(nodes, vr180, depth_pro2, video_file, clip):
+    from comfy_api.latest import InputImpl
+
+    for inputs in ({"video": InputImpl.VideoFromFile(video_file)}, {"image": clip[:1]}):
+        canvas, fov = _surround_canvas(nodes, depth_pro2, **inputs)
+        assert tuple(canvas.shape) == (1, 512, 1024, 3)
+        assert 60.0 <= fov <= 90.0
+        # Green outside the frame, picture in the center
+        assert torch.allclose(canvas[0, 10, 10], torch.tensor([0.0, 1.0, 0.0]))
+        assert canvas[0, 256, 512, 1] < 0.99 or canvas[0, 256, 512, 0] > 0.01
+
+
+def _fake_panorama(canvas: torch.Tensor) -> torch.Tensor:
+    # Stand-in for the outpainting model: replace the green with a gradient
+    green = (canvas[..., 1] > 0.99) & (canvas[..., 0] < 0.01) & (canvas[..., 2] < 0.01)
+    h, w = canvas.shape[1:3]
+    ramp = torch.linspace(0.2, 0.8, w).view(1, 1, w, 1).expand(1, h, w, 3)
+    return torch.where(green[..., None], ramp, canvas)
+
+
+def test_vr180_convert_video_with_surround(nodes, vr180, depth_pro2, video_file):
+    from comfy_api.latest import InputImpl
+
+    video = InputImpl.VideoFromFile(video_file)
+    canvas, fov = _surround_canvas(nodes, depth_pro2, video=video)
+    eye = 512
+    (out,) = run(
+        nodes.IW3ConvertVideoVR180,
+        video=video,
+        depth_model=depth_pro2,
+        surround_panorama=_fake_panorama(canvas),
+        fov=fov,
+        eye_size=eye,
+    )
+    path = out.get_stream_source()
+    info = probe_video(path)
+    assert (info["width"], info["height"]) == (eye * 2, eye)
+    assert info["frames"] == 36
+    frame = read_frame(path, 10)
+    # The surround fills the view outside the video window
+    assert frame[eye // 2, eye // 8].mean() > 20
+
+
+def test_vr180_convert_image(nodes, vr180, depth_pro2, clip):
+    eye = 512
+    canvas, fov = _surround_canvas(nodes, depth_pro2, image=clip[:1])
+    (out,) = run(nodes.IW3ConvertImageVR180, image=clip[:2], depth_model=depth_pro2, eye_size=eye)
+    assert tuple(out.shape) == (2, eye, eye * 2, 3)
+    assert out[0, : eye // 8].max() < 0.01
+    (out,) = run(
+        nodes.IW3ConvertImageVR180,
+        image=clip[:1],
+        depth_model=depth_pro2,
+        surround_panorama=_fake_panorama(canvas),
+        fov=fov,
+        eye_size=eye,
+    )
+    assert out[0, eye // 2, eye // 8].mean() > 0.08

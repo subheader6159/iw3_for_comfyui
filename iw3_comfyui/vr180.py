@@ -23,6 +23,48 @@ EXCLUDED_OPTIONS = {
     "depth_model",
     "resolution",
     "disable_scene_cache",
+    # The surround panorama comes from ComfyUI nodes (IW3VR180SurroundCanvas + an outpainting model) and is connected
+    # as an input, so iw3's own outpainting options and the canvas options do not apply here
+    "surround",
+    "surround_panorama",
+    "surround_prompt",
+    "surround_base_model",
+    "surround_transformer",
+    "surround_steps",
+    "surround_guidance",
+    "surround_precision",
+    "surround_offload",
+    "surround_seed",
+    "surround_view_size",
+    "surround_view_fov",
+    "surround_views",
+    "surround_mask_grow",
+    "surround_cache_dir",
+    "no_surround_remove_subject",
+    "surround_subject_margin",
+    "surround_plate_size",
+}
+
+# Options that only matter for video; the image node leaves them out
+VIDEO_ONLY_OPTIONS = {
+    "eye_size_high_fps",
+    "high_fps_threshold",
+    "max_fps",
+    "video_codec",
+    "crf",
+    "preset",
+    "nvenc_tune",
+    "pix_fmt",
+    "no_bframes",
+    "nvenc_zero_delay",
+    "inpaint_overlap_frames",
+    "no_scene_detect",
+    "analysis_fps",
+    "smooth_sec",
+    "no_surround_track_drift",
+    "no_surround_color_match",
+    "surround_track_smooth",
+    "surround_plate_frames",
 }
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
@@ -125,6 +167,27 @@ SPECS: dict[str, Spec] = {
         none_value=0,
         tooltip="Inpaint at reduced resolution above this many pixels per eye. 0 = no limit.",
     ),
+    # surround (used when a surround_panorama is connected)
+    "surround_blend": Spec("float", 0.0, 0.5, 0.005),
+    "no_surround_paste_plate": Spec(
+        "bool",
+        invert=True,
+        name="surround_paste_plate",
+        tooltip="Put the original frame back into the panorama under the video window, so the blend band matches the "
+        "video even where the outpainting model changed the frame slightly.",
+    ),
+    "surround_lat_limit": Spec("float", 30.0, 90.0, 1.0),
+    "surround_fade": Spec("float", 0.0, 30.0, 0.5),
+    "surround_plate_frames": Spec("int", 1, 64, 1),
+    "no_surround_track_drift": Spec(
+        "bool", invert=True, name="surround_track_drift", tooltip="Move the surround with small camera drift."
+    ),
+    "no_surround_color_match": Spec(
+        "bool", invert=True, name="surround_color_match", tooltip="Match the surround to exposure changes of the video."
+    ),
+    "surround_track_smooth": Spec("float", 0.0, 0.99, 0.01),
+    "surround_supersample": Spec("int", 1, 4, 1),
+    "surround_panorama_size": Spec("int", 512, 8192, 64),
 }
 
 
@@ -139,8 +202,8 @@ def _tooltip(spec: Spec, action: argparse.Action) -> str | None:
     return action.help[0].upper() + action.help[1:] + "." if action.help else None
 
 
-def vr180_inputs() -> list[io.Input]:
-    """Node inputs for every iw3.vr180 option, visible ones first."""
+def vr180_inputs(exclude: set[str] | frozenset[str] = frozenset()) -> list[io.Input]:
+    """Node inputs for every iw3.vr180 option (except `exclude`, CLI names), visible ones first."""
     actions = cli_actions()
     missing = set(actions) - set(SPECS)
     if missing:
@@ -148,6 +211,8 @@ def vr180_inputs() -> list[io.Input]:
     visible: list[io.Input] = []
     advanced: list[io.Input] = []
     for dest, spec in SPECS.items():
+        if dest in exclude:
+            continue
         action = actions[dest]
         name = spec.name or dest
         extra: dict[str, Any] = {} if spec.visible else {"advanced": True, "optional": True}

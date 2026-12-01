@@ -2,6 +2,7 @@ import logging
 import os
 import threading
 import uuid
+from dataclasses import replace
 from typing import Any
 
 import comfy.model_management as mm
@@ -60,9 +61,13 @@ try:
     from iw3.vr180.cli import build_options as build_vr180_options
     from iw3.vr180.depth import DepthEstimator as VR180DepthEstimator
     from iw3.vr180.pipeline import FrameRenderer as VR180FrameRenderer
+    from iw3.vr180.pipeline import RenderOptions as VR180RenderOptions
+    from iw3.vr180.pipeline import convert_image as convert_vr180_image
     from iw3.vr180.pipeline import process_video as process_vr180_video
+    from iw3.vr180.pipeline import surround_canvas_image, surround_canvas_video
+    from iw3.vr180.surround import SurroundSettings
 
-    from .vr180 import build_vr180_args, vr180_inputs
+    from .vr180 import VIDEO_ONLY_OPTIONS, build_vr180_args, vr180_inputs
 
     VR180_AVAILABLE = True
 except ImportError as e:
@@ -639,6 +644,202 @@ class IW3ConvertVideo(io.ComfyNode):
         return io.NodeOutput(result, ui=preview)
 
 
+def _check_vr180_depth_model(depth_model: DepthModelHandle) -> None:
+    if depth_model.model_type not in DepthPro2Model.MODEL_NAMES:
+        raise ValueError(
+            f"VR180 needs metric depth and FOV from a DepthPro2 model "
+            f"({', '.join(DepthPro2Model.MODEL_NAMES)}), got `{depth_model.model_type}`."
+        )
+
+
+def _image_to_chw(images: torch.Tensor) -> torch.Tensor:
+    """First image of a ComfyUI IMAGE batch (B, H, W, C) -> (3, H, W) float on the CPU."""
+    return images[0, :, :, :3].permute(2, 0, 1).float().cpu()
+
+
+def _surround_panorama_input() -> io.Input:
+    return io.Image.Input(
+        "surround_panorama",
+        optional=True,
+        tooltip=(
+            "A finished 360x180 (2:1) or 180x180 (1:1) equirectangular panorama around the frame, e.g. the "
+            "iw3 VR180 Surround Canvas outpainted by Qwen-Image 2.1 with the 360 panorama LoRA. Fills the view "
+            "around the video. Also connect the canvas node's fov output to fov."
+        ),
+    )
+
+
+def _vr180_args_with_surround(
+    input_path: str, output_path: str, depth_model: DepthModelHandle, values: dict[str, Any], panorama: Any
+) -> tuple[Any, Any]:
+    """RenderOptions and AnalysisSettings for the VR180 nodes, with the connected panorama as the surround."""
+    args = build_vr180_args(
+        input_path, output_path, depth_model.model_type, device_to_gpu_id(depth_model.device), values
+    )
+    if panorama is not None:
+        args.surround = True
+    options, analysis = build_vr180_options(args)
+    if panorama is not None:
+        options = replace(options, surround_panorama=_image_to_chw(panorama))
+    return options, analysis
+
+
+class IW3VR180SurroundCanvas(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        R, U = VR180RenderOptions, SurroundSettings
+        return io.Schema(
+            node_id="IW3VR180SurroundCanvas",
+            display_name="iw3 VR180 Surround Canvas",
+            category=CATEGORY,
+            description=(
+                "Makes the input for a 360 panorama outpainting model: a 2:1 equirectangular canvas, green except "
+                "for the frame, placed in the center at the field of view the VR180 node shows it with. For static "
+                "cameras: the frame is the median of sampled frames. The subject is blurred out so the outpainting "
+                "model does not copy people into the surroundings (it stays hidden under the video)."
+            ),
+            inputs=[
+                DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
+                io.Video.Input("video", optional=True),
+                io.Image.Input("image", optional=True, tooltip="Use instead of video for a still image."),
+                io.Int.Input(
+                    "width",
+                    default=2048,
+                    min=256,
+                    max=8192,
+                    step=64,
+                    tooltip="Canvas width; the height is half. The Qwen-Image 2.1 360 LoRA was tested at 2048.",
+                ),
+                io.Float.Input(
+                    "fov",
+                    default=0.0,
+                    min=0.0,
+                    max=180.0,
+                    step=1.0,
+                    tooltip="Horizontal FOV of the frame on the canvas. 0 = auto, the same as the VR180 node.",
+                ),
+                io.Float.Input("fov_min", default=R.fov_min, min=10.0, max=180.0, step=1.0, **ADVANCED),
+                io.Float.Input("fov_max", default=R.fov_max, min=10.0, max=180.0, step=1.0, **ADVANCED),
+                io.Boolean.Input(
+                    "remove_subject",
+                    default=U.remove_subject,
+                    tooltip="Blur out the salient subject; outpainting models tend to copy people they can see.",
+                ),
+                io.Float.Input("subject_margin", default=U.subject_margin, min=0.0, max=0.5, step=0.005, **ADVANCED),
+                io.Int.Input("plate_frames", default=U.plate_frames, min=1, max=64, **ADVANCED),
+                io.Boolean.Input("autocrop", default=True, **ADVANCED, tooltip="Remove letterbox/pillarbox bars."),
+                io.Float.Input("analysis_fps", default=R.analysis_fps, min=0.1, max=60.0, step=0.1, **ADVANCED),
+            ],
+            outputs=[
+                io.Image.Output("canvas"),
+                io.Float.Output("fov", tooltip="Connect to the fov input of the VR180 node."),
+            ],
+        )
+
+    @classmethod
+    def execute(
+        cls,
+        depth_model: DepthModelHandle,
+        video: Any = None,
+        image: torch.Tensor | None = None,
+        width: int = 2048,
+        fov: float = 0.0,
+        fov_min: float = 60.0,
+        fov_max: float = 90.0,
+        remove_subject: bool = True,
+        subject_margin: float = 0.03,
+        plate_frames: int = 16,
+        autocrop: bool = True,
+        analysis_fps: float = 2.0,
+    ) -> io.NodeOutput:
+        _check_vr180_depth_model(depth_model)
+        if (video is None) == (image is None):
+            raise ValueError("Connect either a video or an image")
+        temp_dir = os.path.join(folder_paths.get_temp_directory(), "iw3")
+        source, source_is_temporary = (None, False) if video is None else resolve_video_source(video, temp_dir)
+        values = dict(fov=fov, fov_min=fov_min, fov_max=fov_max, autocrop=autocrop, analysis_fps=analysis_fps)
+        args = build_vr180_args(
+            source or "image.png", "canvas.png", depth_model.model_type, device_to_gpu_id(depth_model.device), values
+        )
+        args.surround = True
+        args.no_surround_remove_subject = not remove_subject
+        args.surround_subject_margin = subject_margin
+        args.surround_plate_frames = plate_frames
+        options, analysis = build_vr180_options(args)
+        stop_event = threading.Event()
+        estimator = None
+        try:
+            mm.unload_all_models()
+            release_vram()
+            with depth_model.use() as model:
+                estimator = VR180DepthEstimator(model, analysis)
+                if source is not None:
+                    canvas, canvas_fov = surround_canvas_video(
+                        source, estimator, options, width, stop_event=stop_event, tqdm_fn=_make_tqdm_fn(stop_event)
+                    )
+                else:
+                    assert image is not None
+                    canvas, canvas_fov = surround_canvas_image(_image_to_chw(image), estimator, options, width)
+        finally:
+            estimator = None
+            release_vram()
+            if source_is_temporary and source is not None and os.path.isfile(source):
+                os.unlink(source)
+        mm.throw_exception_if_processing_interrupted()
+        return io.NodeOutput(canvas.permute(1, 2, 0)[None].float().cpu(), float(canvas_fov))
+
+
+class IW3ConvertImageVR180(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="IW3ConvertImageVR180",
+            display_name="iw3 Convert Image to VR180",
+            category=CATEGORY,
+            description=(
+                "Renders images as VR180 (180x180 equirectangular, side-by-side) with real-distance stereo. "
+                "Needs a DepthPro2_S/B/L/H depth model (metric depth and FOV)."
+            ),
+            inputs=[
+                io.Image.Input("image"),
+                DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
+                _surround_panorama_input(),
+                *vr180_inputs(exclude=VIDEO_ONLY_OPTIONS),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(
+        cls,
+        image: torch.Tensor,
+        depth_model: DepthModelHandle,
+        surround_panorama: torch.Tensor | None = None,
+        **kwargs: Any,
+    ) -> io.NodeOutput:
+        _check_vr180_depth_model(depth_model)
+        options, analysis = _vr180_args_with_surround("image.png", "image.png", depth_model, kwargs, surround_panorama)
+        outputs = []
+        estimator = renderer = None
+        try:
+            mm.unload_all_models()
+            release_vram()
+            with depth_model.use() as model:
+                estimator = VR180DepthEstimator(model, analysis)
+                renderer = VR180FrameRenderer(options, depth_model.device)
+                progress = _progress_callback(image.shape[0])
+                for i in range(image.shape[0]):
+                    out, _ = convert_vr180_image(
+                        image[i, :, :, :3].permute(2, 0, 1).float(), estimator, renderer, options
+                    )
+                    outputs.append(out.permute(1, 2, 0).float().cpu())
+                    progress(i + 1, image.shape[0])
+        finally:
+            estimator = renderer = None
+            release_vram()
+        return io.NodeOutput(torch.stack(outputs))
+
+
 class IW3ConvertVideoVR180(io.ComfyNode):
     @classmethod
     def define_schema(cls) -> io.Schema:
@@ -654,26 +855,28 @@ class IW3ConvertVideoVR180(io.ComfyNode):
             inputs=[
                 io.Video.Input("video"),
                 DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
+                _surround_panorama_input(),
                 *vr180_inputs(),
             ],
             outputs=[io.Video.Output("video")],
         )
 
     @classmethod
-    def execute(cls, video: Any, depth_model: DepthModelHandle, **kwargs: Any) -> io.NodeOutput:
-        if depth_model.model_type not in DepthPro2Model.MODEL_NAMES:
-            raise ValueError(
-                f"VR180 needs metric depth and FOV from a DepthPro2 model "
-                f"({', '.join(DepthPro2Model.MODEL_NAMES)}), got `{depth_model.model_type}`."
-            )
+    def execute(
+        cls,
+        video: Any,
+        depth_model: DepthModelHandle,
+        surround_panorama: torch.Tensor | None = None,
+        **kwargs: Any,
+    ) -> io.NodeOutput:
+        _check_vr180_depth_model(depth_model)
         device = depth_model.device
         temp_dir = os.path.join(folder_paths.get_temp_directory(), "iw3")
         source, source_is_temporary = resolve_video_source(video, temp_dir)
         # VR players detect the format from the _180_LR suffix
         filename = f"iw3_{uuid.uuid4().hex[:12]}_180_LR.mp4"
         output_path = os.path.join(temp_dir, filename)
-        args = build_vr180_args(source, output_path, depth_model.model_type, device_to_gpu_id(device), kwargs)
-        options, analysis = build_vr180_options(args)
+        options, analysis = _vr180_args_with_surround(source, output_path, depth_model, kwargs, surround_panorama)
         stop_event = threading.Event()
         estimator = renderer = None
         try:
@@ -1081,7 +1284,7 @@ class IW3Extension(ComfyExtension):
             IW3ConvertVideo,
         ]
         if VR180_AVAILABLE:
-            nodes.append(IW3ConvertVideoVR180)
+            nodes += [IW3ConvertVideoVR180, IW3ConvertImageVR180, IW3VR180SurroundCanvas]
         nodes += [IW3StreamDecodeVideo, IW3StreamDecodeVideoRTX]
         return nodes
 
