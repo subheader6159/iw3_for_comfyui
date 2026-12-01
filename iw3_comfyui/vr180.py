@@ -67,8 +67,9 @@ VIDEO_ONLY_OPTIONS = {
     "surround_plate_frames",
 }
 
-# Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, so these
-# go after all other inputs (in this order), whether visible or not. Append new options here
+# Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, with the
+# required inputs first and then the optional ones, so these are optional (visible unless the spec says otherwise) and
+# go after all other inputs, in this order. Append new options here
 APPENDED_OPTIONS = ("inpaint_model",)
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
@@ -230,6 +231,8 @@ def vr180_inputs(exclude: set[str] | frozenset[str] = frozenset()) -> list[io.In
         action = actions[dest]
         name = spec.name or dest
         extra: dict[str, Any] = {} if spec.visible else {"advanced": True, "optional": True}
+        if dest in APPENDED_OPTIONS:
+            extra["optional"] = True
         tooltip = _tooltip(spec, action)
         default = action.default
         if spec.kind == "bool":

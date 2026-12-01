@@ -444,8 +444,8 @@ def test_vr180_convert_video(nodes, vr180, depth_pro2, video_file, artifacts_dir
     Image.fromarray(frame).save(os.path.join(artifacts_dir, "vr180_frame.png"))
 
 
-# Widget order of iw3 Convert Video to VR180 in saved workflows. ComfyUI restores widget values by position, so new
-# inputs must come after these
+# Widget order of iw3 Convert Video to VR180 in saved workflows. ComfyUI restores widget values by position (required
+# inputs first, then optional ones), so new inputs must come after these
 SAVED_VR180_WIDGETS = [
     "fov", "fov_max", "roundness", "depth_strength", "min_distance", "inpaint", "low_vram", "fov_min", "ipd",
     "hard_limit_ratio", "bg_compress", "bg_knee", "min_gamma", "max_gamma", "max_hyper", "far_boost_distance",
@@ -459,8 +459,10 @@ SAVED_VR180_WIDGETS = [
 
 
 def test_vr180_widget_order_keeps_saved_workflows(nodes, vr180):
-    schema = nodes.IW3ConvertVideoVR180.define_schema()
-    widgets = [item.id for item in schema.inputs if item.id not in {"video", "depth_model", "surround_panorama"}]
+    # The order in which the frontend creates the widgets
+    input_types = nodes.IW3ConvertVideoVR180.INPUT_TYPES()
+    names = [*input_types["required"], *input_types.get("optional", {})]
+    widgets = [name for name in names if name not in {"video", "depth_model", "surround_panorama"}]
     assert widgets[: len(SAVED_VR180_WIDGETS)] == SAVED_VR180_WIDGETS
     assert widgets[-len(vr180.APPENDED_OPTIONS) :] == list(vr180.APPENDED_OPTIONS)
 
