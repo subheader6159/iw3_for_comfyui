@@ -70,7 +70,7 @@ VIDEO_ONLY_OPTIONS = {
 # Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, with the
 # required inputs first and then the optional ones, so these are optional (visible unless the spec says otherwise) and
 # go after all other inputs, in this order. Append new options here
-APPENDED_OPTIONS = ("inpaint_model", "max_divergence")
+APPENDED_OPTIONS = ("inpaint_model", "max_divergence", "hole_stretch")
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
 X265_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
@@ -147,6 +147,7 @@ SPECS: dict[str, Spec] = {
     "min_salient_fraction": Spec("float", 0.0, 1.0, 0.001),
     # holes and inpainting
     "hole_span": Spec("float", 1.0, 10.0, 0.1),
+    "hole_stretch": Spec("float", 1.0, 100.0, 0.05),
     "hole_min_width": Spec("int", 1, 64, 1),
     "hole_threshold": Spec("float", 0.0, 1.0, 0.01),
     "hole_dilation": Spec("int", 0, 32, 1),
