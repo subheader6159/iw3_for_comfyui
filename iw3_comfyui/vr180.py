@@ -152,8 +152,7 @@ SPECS: dict[str, Spec] = {
         "bool",
         visible=True,
         tooltip="Render the subject's soft edges (hair, motion blur) as a separate layer over the inpainted "
-        "background, from an alpha matte of the subject (MatAnyone 2, non-commercial license, downloaded on "
-        "first use).",
+        "background, from an alpha matte of the subject (MatAnyone 2, downloaded on first use).",
     ),
     "hole_min_width": Spec("int", 1, 64, 1),
     "hole_threshold": Spec("float", 0.0, 1.0, 0.01),
