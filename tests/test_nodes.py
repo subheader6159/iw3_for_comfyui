@@ -464,7 +464,8 @@ def test_vr180_widget_order_keeps_saved_workflows(nodes, vr180):
     names = [*input_types["required"], *input_types.get("optional", {})]
     widgets = [name for name in names if name not in {"video", "depth_model", "surround_panorama"}]
     assert widgets[: len(SAVED_VR180_WIDGETS)] == SAVED_VR180_WIDGETS
-    assert widgets[-len(vr180.APPENDED_OPTIONS) :] == list(vr180.APPENDED_OPTIONS)
+    appended = [vr180.SPECS[dest].name or dest for dest in vr180.APPENDED_OPTIONS]
+    assert widgets[-len(appended) :] == appended
 
 
 def test_vr180_depth_limit_warning(nodes, vr180, caplog):

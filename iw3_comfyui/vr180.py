@@ -47,6 +47,7 @@ EXCLUDED_OPTIONS = {
 
 # Options that only matter for video; the image node leaves them out
 VIDEO_ONLY_OPTIONS = {
+    "no_stabilize_depth",
     "eye_size_high_fps",
     "high_fps_threshold",
     "max_fps",
@@ -70,7 +71,7 @@ VIDEO_ONLY_OPTIONS = {
 # Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, with the
 # required inputs first and then the optional ones, so these are optional (visible unless the spec says otherwise) and
 # go after all other inputs, in this order. Append new options here
-APPENDED_OPTIONS = ("inpaint_model", "max_divergence", "hole_stretch", "soft_edges")
+APPENDED_OPTIONS = ("inpaint_model", "max_divergence", "hole_stretch", "soft_edges", "no_stabilize_depth")
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
 X265_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
@@ -148,6 +149,13 @@ SPECS: dict[str, Spec] = {
     # holes and inpainting
     "hole_span": Spec("float", 1.0, 10.0, 0.1),
     "hole_stretch": Spec("float", 1.0, 100.0, 0.05),
+    "no_stabilize_depth": Spec(
+        "bool",
+        visible=True,
+        invert=True,
+        name="stabilize_depth",
+        tooltip="Smooth the depth over time along the picture's motion, against shimmering edges (hair) in video.",
+    ),
     "soft_edges": Spec(
         "bool",
         visible=True,
