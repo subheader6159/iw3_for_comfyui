@@ -873,6 +873,15 @@ class IW3ConvertVideoVR180(io.ComfyNode):
                 io.Video.Input("video"),
                 DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
                 _surround_panorama_input(),
+                io.Image.Input(
+                    "background_picture",
+                    optional=True,
+                    tooltip=(
+                        "A picture of the video's scene from the same view without the people in it. The background "
+                        "plate takes what the video never shows from it (turns background_plate on). For video from a "
+                        "static camera."
+                    ),
+                ),
                 *vr180_inputs(),
             ],
             hidden=[io.Hidden.unique_id],
@@ -885,6 +894,7 @@ class IW3ConvertVideoVR180(io.ComfyNode):
         video: Any,
         depth_model: DepthModelHandle,
         surround_panorama: torch.Tensor | None = None,
+        background_picture: torch.Tensor | None = None,
         **kwargs: Any,
     ) -> io.NodeOutput:
         _check_vr180_depth_model(depth_model)
@@ -895,6 +905,8 @@ class IW3ConvertVideoVR180(io.ComfyNode):
         filename = f"iw3_{uuid.uuid4().hex[:12]}_180_LR.mp4"
         output_path = os.path.join(temp_dir, filename)
         options, analysis = _vr180_args_with_surround(source, output_path, depth_model, kwargs, surround_panorama)
+        if background_picture is not None:
+            options = replace(options, background_plate=True, background_picture=_image_to_chw(background_picture))
         stop_event = threading.Event()
         estimator = renderer = None
         try:

@@ -414,7 +414,9 @@ def test_vr180_inputs_match_cli(nodes, vr180):
     assert set(vr180.cli_actions()) == set(vr180.SPECS)
     schema = nodes.IW3ConvertVideoVR180.define_schema()
     values = {
-        item.id: item.default for item in schema.inputs if item.id not in {"video", "depth_model", "surround_panorama"}
+        item.id: item.default
+        for item in schema.inputs
+        if item.id not in {"video", "depth_model", "surround_panorama", "background_picture"}
     }
     from_node = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, values)
     from_cli = vr180.build_vr180_args("in.mp4", "out.mp4", "DepthPro2_S", 0, {})
@@ -446,6 +448,13 @@ def test_vr180_convert_video(nodes, vr180, depth_pro2, video_file, artifacts_dir
     info = probe_video(out.get_stream_source())
     assert (info["width"], info["height"]) == (eye * 2, eye)
     assert info["frames"] == 36
+    # With a picture of the background (here a frame of the video itself)
+    picture = torch.from_numpy(read_frame(video_file, 0)).float()[None] / 255
+    (out,) = run(
+        nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye, background_picture=picture
+    )
+    info = probe_video(out.get_stream_source())
+    assert info["frames"] == 36
 
 
 # Widget order of iw3 Convert Video to VR180 in saved workflows. ComfyUI restores widget values by position (required
@@ -466,7 +475,9 @@ def test_vr180_widget_order_keeps_saved_workflows(nodes, vr180):
     # The order in which the frontend creates the widgets
     input_types = nodes.IW3ConvertVideoVR180.INPUT_TYPES()
     names = [*input_types["required"], *input_types.get("optional", {})]
-    widgets = [name for name in names if name not in {"video", "depth_model", "surround_panorama"}]
+    widgets = [
+        name for name in names if name not in {"video", "depth_model", "surround_panorama", "background_picture"}
+    ]
     assert widgets[: len(SAVED_VR180_WIDGETS)] == SAVED_VR180_WIDGETS
     appended = [vr180.SPECS[dest].name or dest for dest in vr180.APPENDED_OPTIONS]
     assert widgets[-len(appended) :] == appended

@@ -43,6 +43,8 @@ EXCLUDED_OPTIONS = {
     "no_surround_remove_subject",
     "surround_subject_margin",
     "surround_plate_size",
+    # Connected as an IMAGE input of the video node
+    "background_picture",
 }
 
 # Options that only matter for video; the image node leaves them out
