@@ -83,6 +83,7 @@ APPENDED_OPTIONS = (
     "background_plate",
     "no_auto_pitch",
     "pitch",
+    "no_fit_pitch",
 )
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
@@ -116,6 +117,14 @@ SPECS: dict[str, Spec] = {
         invert=True,
         name="auto_pitch",
         tooltip="Measure how far the camera looks down from the depth map (floor, bed, table). Off: use pitch.",
+    ),
+    "no_fit_pitch": Spec(
+        "bool",
+        visible=True,
+        invert=True,
+        name="fit_pitch",
+        tooltip="When the camera looks down so far that the bottom of the picture is past straight down, where VR180 "
+        "cuts it off, turn the whole scene up until it fits. The room then looks tilted by that much.",
     ),
     "pitch": Spec(
         "float",
