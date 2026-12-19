@@ -522,6 +522,15 @@ def test_vr180_surround_canvas(nodes, vr180, depth_pro2, video_file, clip):
         assert canvas[0, 256, 512, 1] < 0.99 or canvas[0, 256, 512, 0] > 0.01
 
 
+def test_vr180_surround_canvas_background_picture(nodes, vr180, depth_pro2, video_file, clip):
+    from comfy_api.latest import InputImpl
+
+    video = InputImpl.VideoFromFile(video_file)
+    canvas, fov = _surround_canvas(nodes, depth_pro2, video=video, background_picture=clip[:1])
+    assert tuple(canvas.shape) == (1, 512, 1024, 3)
+    assert 60.0 <= fov <= 90.0
+
+
 def test_vr180_surround_canvas_pitch(nodes, vr180, depth_pro2, clip):
     canvas, _, pitch = run(
         nodes.IW3VR180SurroundCanvas, depth_model=depth_pro2, width=1024, image=clip[:1], auto_pitch=False, pitch=45.0

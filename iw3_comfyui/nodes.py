@@ -717,6 +717,13 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
                 DepthModelIO.Input("depth_model", tooltip="DepthPro2_S, DepthPro2_B, DepthPro2_L or DepthPro2_H."),
                 io.Video.Input("video", optional=True),
                 io.Image.Input("image", optional=True, tooltip="Use instead of video for a still image."),
+                io.Image.Input(
+                    "background_picture",
+                    optional=True,
+                    tooltip="With a video: a picture of its scene without the people in it. It is aligned to the "
+                    "video's view and takes the place of the people on the canvas, so the outpainting model sees an "
+                    "empty room in exactly the video's framing. Connect the same picture to the VR180 node.",
+                ),
                 io.Int.Input(
                     "width",
                     default=2048,
@@ -779,6 +786,7 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
         depth_model: DepthModelHandle,
         video: Any = None,
         image: torch.Tensor | None = None,
+        background_picture: torch.Tensor | None = None,
         width: int = 2048,
         fov: float = 0.0,
         fov_min: float = 60.0,
@@ -822,7 +830,13 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
                 estimator = VR180DepthEstimator(model, analysis)
                 if source is not None:
                     canvas, canvas_fov, canvas_pitch = surround_canvas_video(
-                        source, estimator, options, width, stop_event=stop_event, tqdm_fn=_make_tqdm_fn(stop_event)
+                        source,
+                        estimator,
+                        options,
+                        width,
+                        stop_event=stop_event,
+                        tqdm_fn=_make_tqdm_fn(stop_event),
+                        picture=_image_to_chw(background_picture) if background_picture is not None else None,
                     )
                 else:
                     assert image is not None
