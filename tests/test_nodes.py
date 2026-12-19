@@ -506,7 +506,7 @@ def test_vr180_needs_depth_pro2(nodes, vr180, depth_model, video_file):
 
 
 def _surround_canvas(nodes, depth_model, **inputs):
-    canvas, fov = run(nodes.IW3VR180SurroundCanvas, depth_model=depth_model, width=1024, **inputs)
+    canvas, fov, _ = run(nodes.IW3VR180SurroundCanvas, depth_model=depth_model, width=1024, **inputs)
     return canvas, fov
 
 
@@ -520,6 +520,14 @@ def test_vr180_surround_canvas(nodes, vr180, depth_pro2, video_file, clip):
         # Green outside the frame, picture in the center
         assert torch.allclose(canvas[0, 10, 10], torch.tensor([0.0, 1.0, 0.0]))
         assert canvas[0, 256, 512, 1] < 0.99 or canvas[0, 256, 512, 0] > 0.01
+
+
+def test_vr180_surround_canvas_pitch(nodes, vr180, depth_pro2, clip):
+    canvas, _, pitch = run(nodes.IW3VR180SurroundCanvas, depth_model=depth_pro2, width=1024, image=clip[:1], pitch=45.0)
+    assert pitch == 45.0
+    # The frame is below the horizon: green straight ahead, picture 45 degrees down
+    assert torch.allclose(canvas[0, 256, 512], torch.tensor([0.0, 1.0, 0.0]))
+    assert canvas[0, 384, 512, 1] < 0.99 or canvas[0, 384, 512, 0] > 0.01
 
 
 def _fake_panorama(canvas: torch.Tensor) -> torch.Tensor:
@@ -551,6 +559,18 @@ def test_vr180_convert_video_with_surround(nodes, vr180, depth_pro2, video_file)
     frame = read_frame(path, 10)
     # The surround fills the view outside the video window
     assert frame[eye // 2, eye // 8].mean() > 20
+
+
+def test_vr180_convert_video_pitch(nodes, vr180, depth_pro2, video_file):
+    from comfy_api.latest import InputImpl
+
+    eye = 512
+    video = InputImpl.VideoFromFile(video_file)
+    (out,) = run(nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye, pitch=45.0)
+    frame = read_frame(out.get_stream_source(), 10)
+    # The picture is below eye level: dark straight ahead, picture 45 degrees down
+    assert frame[eye // 2 - 4 : eye // 2 + 4, eye // 2 - 4 : eye // 2 + 4].max() <= 2
+    assert frame[eye * 3 // 4 - 8 : eye * 3 // 4 + 8, eye // 2 - 8 : eye // 2 + 8].mean() > 10
 
 
 def test_vr180_convert_image(nodes, vr180, depth_pro2, clip):

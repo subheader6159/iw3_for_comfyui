@@ -81,6 +81,7 @@ APPENDED_OPTIONS = (
     "soft_edges",
     "no_stabilize_depth",
     "background_plate",
+    "pitch",
 )
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
@@ -107,6 +108,15 @@ SPECS: dict[str, Spec] = {
     # output (visible first)
     "fov": Spec(
         "float", 0.0, 180.0, 1.0, visible=True, none_value=0.0, tooltip="Fixed display horizontal FOV. 0 = auto."
+    ),
+    "pitch": Spec(
+        "float",
+        -90.0,
+        90.0,
+        1.0,
+        visible=True,
+        tooltip="Camera tilt in degrees, > 0 looking down: the picture is shown that far below eye level, and the "
+        "eyes stay level. Use the same pitch in the Surround Canvas node.",
     ),
     "fov_min": Spec("float", 10.0, 180.0, 1.0),
     "fov_max": Spec("float", 10.0, 180.0, 1.0, visible=True),
