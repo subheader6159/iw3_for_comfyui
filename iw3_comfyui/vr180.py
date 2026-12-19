@@ -81,6 +81,7 @@ APPENDED_OPTIONS = (
     "soft_edges",
     "no_stabilize_depth",
     "background_plate",
+    "no_auto_pitch",
     "pitch",
 )
 
@@ -109,14 +110,21 @@ SPECS: dict[str, Spec] = {
     "fov": Spec(
         "float", 0.0, 180.0, 1.0, visible=True, none_value=0.0, tooltip="Fixed display horizontal FOV. 0 = auto."
     ),
+    "no_auto_pitch": Spec(
+        "bool",
+        visible=True,
+        invert=True,
+        name="auto_pitch",
+        tooltip="Measure how far the camera looks down from the depth map (floor, bed, table). Off: use pitch.",
+    ),
     "pitch": Spec(
         "float",
         -90.0,
         90.0,
         1.0,
         visible=True,
-        tooltip="Camera tilt in degrees, > 0 looking down: the picture is shown that far below eye level, and the "
-        "eyes stay level. Use the same pitch in the Surround Canvas node.",
+        tooltip="Camera tilt in degrees with auto_pitch off, > 0 looking down: the picture is shown that far below "
+        "eye level, and the eyes stay level. Or connect the pitch output of the Surround Canvas node.",
     ),
     "fov_min": Spec("float", 10.0, 180.0, 1.0),
     "fov_max": Spec("float", 10.0, 180.0, 1.0, visible=True),

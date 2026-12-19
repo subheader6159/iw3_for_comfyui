@@ -523,7 +523,9 @@ def test_vr180_surround_canvas(nodes, vr180, depth_pro2, video_file, clip):
 
 
 def test_vr180_surround_canvas_pitch(nodes, vr180, depth_pro2, clip):
-    canvas, _, pitch = run(nodes.IW3VR180SurroundCanvas, depth_model=depth_pro2, width=1024, image=clip[:1], pitch=45.0)
+    canvas, _, pitch = run(
+        nodes.IW3VR180SurroundCanvas, depth_model=depth_pro2, width=1024, image=clip[:1], auto_pitch=False, pitch=45.0
+    )
     assert pitch == 45.0
     # The frame is below the horizon: green straight ahead, picture 45 degrees down
     assert torch.allclose(canvas[0, 256, 512], torch.tensor([0.0, 1.0, 0.0]))
@@ -566,7 +568,9 @@ def test_vr180_convert_video_pitch(nodes, vr180, depth_pro2, video_file):
 
     eye = 512
     video = InputImpl.VideoFromFile(video_file)
-    (out,) = run(nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye, pitch=45.0)
+    (out,) = run(
+        nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye, auto_pitch=False, pitch=45.0
+    )
     frame = read_frame(out.get_stream_source(), 10)
     # The picture is below eye level: dark straight ahead, picture 45 degrees down
     assert frame[eye // 2 - 4 : eye // 2 + 4, eye // 2 - 4 : eye // 2 + 4].max() <= 2

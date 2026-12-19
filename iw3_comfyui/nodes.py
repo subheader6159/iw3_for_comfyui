@@ -744,6 +744,13 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
                 io.Int.Input("plate_frames", default=U.plate_frames, min=1, max=64, **ADVANCED),
                 io.Boolean.Input("autocrop", default=True, **ADVANCED, tooltip="Remove letterbox/pillarbox bars."),
                 io.Float.Input("analysis_fps", default=R.analysis_fps, min=0.1, max=60.0, step=0.1, **ADVANCED),
+                io.Boolean.Input(
+                    "auto_pitch",
+                    default=R.auto_pitch,
+                    optional=True,
+                    tooltip="Measure how far the camera looks down from the depth map (floor, bed, table). Off: use "
+                    "pitch.",
+                ),
                 io.Float.Input(
                     "pitch",
                     default=R.pitch,
@@ -751,14 +758,18 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
                     max=90.0,
                     step=1.0,
                     optional=True,
-                    tooltip="Camera tilt in degrees, > 0 looking down: the frame is placed that far below the "
-                    "horizon. Use the same pitch in the VR180 node.",
+                    tooltip="Camera tilt in degrees with auto_pitch off, > 0 looking down: the frame is placed that "
+                    "far below the horizon.",
                 ),
             ],
             outputs=[
                 io.Image.Output("canvas"),
                 io.Float.Output("fov", tooltip="Connect to the fov input of the VR180 node."),
-                io.Float.Output("pitch", tooltip="Connect to the pitch input of the VR180 node."),
+                io.Float.Output(
+                    "pitch",
+                    tooltip="The camera tilt the canvas was made with. Connect to the pitch input of the VR180 node "
+                    "and turn its auto_pitch off, so that both use the same.",
+                ),
             ],
         )
 
@@ -777,6 +788,7 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
         plate_frames: int = 16,
         autocrop: bool = True,
         analysis_fps: float = 2.0,
+        auto_pitch: bool = True,
         pitch: float = 0.0,
     ) -> io.NodeOutput:
         _check_vr180_depth_model(depth_model)
@@ -785,7 +797,13 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
         temp_dir = os.path.join(folder_paths.get_temp_directory(), "iw3")
         source, source_is_temporary = (None, False) if video is None else resolve_video_source(video, temp_dir)
         values = dict(
-            fov=fov, fov_min=fov_min, fov_max=fov_max, autocrop=autocrop, analysis_fps=analysis_fps, pitch=pitch
+            fov=fov,
+            fov_min=fov_min,
+            fov_max=fov_max,
+            autocrop=autocrop,
+            analysis_fps=analysis_fps,
+            auto_pitch=auto_pitch,
+            pitch=pitch,
         )
         args = build_vr180_args(
             source or "image.png", "canvas.png", depth_model.model_type, device_to_gpu_id(depth_model.device), values
@@ -803,19 +821,21 @@ class IW3VR180SurroundCanvas(io.ComfyNode):
             with depth_model.use() as model:
                 estimator = VR180DepthEstimator(model, analysis)
                 if source is not None:
-                    canvas, canvas_fov = surround_canvas_video(
+                    canvas, canvas_fov, canvas_pitch = surround_canvas_video(
                         source, estimator, options, width, stop_event=stop_event, tqdm_fn=_make_tqdm_fn(stop_event)
                     )
                 else:
                     assert image is not None
-                    canvas, canvas_fov = surround_canvas_image(_image_to_chw(image), estimator, options, width)
+                    canvas, canvas_fov, canvas_pitch = surround_canvas_image(
+                        _image_to_chw(image), estimator, options, width
+                    )
         finally:
             estimator = None
             release_vram()
             if source_is_temporary and source is not None and os.path.isfile(source):
                 os.unlink(source)
         mm.throw_exception_if_processing_interrupted()
-        return io.NodeOutput(canvas.permute(1, 2, 0)[None].float().cpu(), float(canvas_fov), float(pitch))
+        return io.NodeOutput(canvas.permute(1, 2, 0)[None].float().cpu(), float(canvas_fov), float(canvas_pitch))
 
 
 class IW3ConvertImageVR180(io.ComfyNode):
