@@ -442,6 +442,10 @@ def test_vr180_convert_video(nodes, vr180, depth_pro2, video_file, artifacts_dir
     assert frame[: eye // 8].max() <= 2
     assert frame[eye // 2 - 8 : eye // 2 + 8, eye // 2 - 8 : eye // 2 + 8].mean() > 10
     Image.fromarray(frame).save(os.path.join(artifacts_dir, "vr180_frame.png"))
+    (out,) = run(nodes.IW3ConvertVideoVR180, video=video, depth_model=depth_pro2, eye_size=eye, background_plate=True)
+    info = probe_video(out.get_stream_source())
+    assert (info["width"], info["height"]) == (eye * 2, eye)
+    assert info["frames"] == 36
 
 
 # Widget order of iw3 Convert Video to VR180 in saved workflows. ComfyUI restores widget values by position (required

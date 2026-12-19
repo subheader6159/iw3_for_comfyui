@@ -48,6 +48,7 @@ EXCLUDED_OPTIONS = {
 # Options that only matter for video; the image node leaves them out
 VIDEO_ONLY_OPTIONS = {
     "no_stabilize_depth",
+    "background_plate",
     "eye_size_high_fps",
     "high_fps_threshold",
     "max_fps",
@@ -71,7 +72,14 @@ VIDEO_ONLY_OPTIONS = {
 # Inputs added after workflows with this node were saved. ComfyUI restores saved widget values by position, with the
 # required inputs first and then the optional ones, so these are optional (visible unless the spec says otherwise) and
 # go after all other inputs, in this order. Append new options here
-APPENDED_OPTIONS = ("inpaint_model", "max_divergence", "hole_stretch", "soft_edges", "no_stabilize_depth")
+APPENDED_OPTIONS = (
+    "inpaint_model",
+    "max_divergence",
+    "hole_stretch",
+    "soft_edges",
+    "no_stabilize_depth",
+    "background_plate",
+)
 
 NVENC_PRESETS = [f"p{i}" for i in range(1, 8)]
 X265_PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
@@ -161,6 +169,13 @@ SPECS: dict[str, Spec] = {
         visible=True,
         tooltip="Render the subject's soft edges (hair, motion blur) as a separate layer over the inpainted "
         "background, from an alpha matte of the subject (MatAnyone 2, downloaded on first use).",
+    ),
+    "background_plate": Spec(
+        "bool",
+        visible=True,
+        tooltip="Static camera: fill the background uncovered beside the subject from one picture of the shot's "
+        "background (what the video shows of it, the rest filled once by LaMa, downloaded on first use) instead of "
+        "inpainting it anew in every frame. Against smearing that moves around the subject.",
     ),
     "hole_min_width": Spec("int", 1, 64, 1),
     "hole_threshold": Spec("float", 0.0, 1.0, 0.01),
