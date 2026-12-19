@@ -551,6 +551,8 @@ def test_vr180_convert_image(nodes, vr180, depth_pro2, clip):
         inpaint_model="rowan3d_high_depth",
     )
     assert tuple(rowan.shape) == (1, eye, eye * 2, 3)
+    (soft,) = run(nodes.IW3ConvertImageVR180, image=clip[:1], depth_model=depth_pro2, eye_size=eye, soft_edges=True)
+    assert tuple(soft.shape) == (1, eye, eye * 2, 3)
     (out,) = run(
         nodes.IW3ConvertImageVR180,
         image=clip[:1],
